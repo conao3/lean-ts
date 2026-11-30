@@ -1,7 +1,7 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as wc from "./_lean/count.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "wc",
   String.raw`
 structure Counts where

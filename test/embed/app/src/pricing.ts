@@ -1,8 +1,15 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as z from "zod"
 import * as pricing from "./_lean/pricing.ts"
 
-export const LineItem = z.object({
+export const LineItem: z.ZodObject<{
+  sku: z.ZodString
+  qty: z.ZodNumber
+  unitPrice: z.ZodNumber
+  note: z.ZodOptional<z.ZodString>
+  tags: z.ZodArray<z.ZodString>
+  kind: z.ZodEnum<{ book: "book"; food: "food" }>
+}> = z.object({
   sku: z
     .string()
     .min(1)
@@ -14,9 +21,12 @@ export const LineItem = z.object({
   kind: z.enum(["book", "food"]),
 })
 
-export const Order = z.object({ buyer: z.string(), item: LineItem })
+export const Order: z.ZodObject<{ buyer: z.ZodString; item: typeof LineItem }> = z.object({
+  buyer: z.string(),
+  item: LineItem,
+})
 
-export const pricingBlock = lean(
+export const pricingBlock: LeanBlock = lean(
   "pricing",
   String.raw`
 inductive Discount where

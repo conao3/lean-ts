@@ -1,13 +1,16 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as z from "zod"
 import * as bank from "./_lean/code.ts"
 
-export const Account = z.object({
+export const Account: z.ZodObject<{
+  owner: z.ZodString
+  balance: z.ZodNumber
+}> = z.object({
   owner: z.string().min(1),
   balance: z.number().int().min(0).max(1_000_000),
 })
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "bank",
   String.raw`
 def transfer (a b : Account) (amount : Nat) : Account × Account :=

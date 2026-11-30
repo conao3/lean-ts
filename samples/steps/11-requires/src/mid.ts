@@ -1,8 +1,8 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import { model } from "lean-ts/verify"
 import * as spec from "./_lean/mid.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "spec",
   String.raw`
 def ordered (lo hi : Int) : Bool := lo ≤ hi

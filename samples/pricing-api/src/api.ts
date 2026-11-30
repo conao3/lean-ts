@@ -2,7 +2,7 @@ import { sValidator } from "@hono/standard-validator"
 import { Hono } from "hono"
 import { pricing } from "./pricing.ts"
 
-export const app = new Hono()
+export const app: Hono = new Hono()
   .post("/total", sValidator("json", pricing.Order), (c) =>
     c.json({ total: Number(pricing.total(c.req.valid("json"))) }),
   )

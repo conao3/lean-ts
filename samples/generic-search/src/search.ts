@@ -1,7 +1,7 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as search from "./_lean/search.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "search",
   String.raw`
 def member [BEq α] (x : α) : List α → Bool

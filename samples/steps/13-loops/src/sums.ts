@@ -1,9 +1,9 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import type { Nat } from "lean-ts/schema"
 import { model } from "lean-ts/verify"
 import * as spec from "./_lean/sums.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "spec",
   String.raw`
 def square (n : Nat) : Nat := n * n

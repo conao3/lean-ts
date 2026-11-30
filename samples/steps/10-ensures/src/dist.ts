@@ -1,8 +1,8 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import { model } from "lean-ts/verify"
 import * as spec from "./_lean/dist.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "spec",
   String.raw`
 def nonneg (_a _b : Int) (r : Int) : Bool := 0 ≤ r

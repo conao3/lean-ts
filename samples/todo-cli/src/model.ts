@@ -1,7 +1,7 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as todos from "./_lean/model.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "todos",
   String.raw`
 inductive Priority where

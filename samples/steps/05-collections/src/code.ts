@@ -1,7 +1,7 @@
-import { lean } from "lean-ts"
+import { lean, type LeanBlock } from "lean-ts"
 import * as m from "./_lean/code.ts"
 
-export const block = lean(
+export const block: LeanBlock = lean(
   "m",
   String.raw`
 def evens (xs : List Nat) : List Nat := xs.filter (· % 2 == 0)
