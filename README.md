@@ -115,7 +115,7 @@ arith.double(21n) // 42n
 
 ```
 lean-ts sync --package <dir> [--lean-typescript <path>]
-lean-ts status --package <dir>
+lean-ts status --package <dir> [--output text|json]
 lean-ts generate --lake-dir <dir> --output-dir <dir> [--modules <Name> ...]
 ```
 
@@ -155,7 +155,9 @@ lean-ts generate --lake-dir <dir> --output-dir <dir> [--modules <Name> ...]
   `lean-ts sync` instead, and the regenerated module is used from the next start.
 - `lean-ts status` compares the keys (which also cover the module path and the
   `"lean-ts"` field of `package.json`) with `.lean-ts/blocks.json` without Lean and
-  exits with 254 when a block is stale.
+  exits with 254 when a block is stale. With `--output json`, stdout is a single
+  object with `blocks` (each row has `block` and `state`) and `obligations`
+  (each row has `fn`, `label` and `status`). The exit code is unchanged.
 - Commit `_lean/` and `.lean-ts/blocks.json`; ignore `.lean-ts/workspace/`. The
   package then runs without Lean.
 
@@ -173,6 +175,7 @@ lean-ts generate --lake-dir <dir> --output-dir <dir> [--modules <Name> ...]
 | `Unit`                              | `void` / `undefined`                                                           |
 | `Option α`                          | `α \| null`, or `α \| undefined` with `--option undefined`                     |
 | `List α`, `Array α`                 | `readonly α[]` (arguments), `α[]` (results)                                    |
+| `ByteArray`                         | `Uint8Array`                                                                   |
 | `α × β`                             | `readonly [α, β]`                                                              |
 | `Except ε α`                        | `{ ok: true; value: α } \| { ok: false; error: ε }`                            |
 | `IO α`                              | `α`; an `IO.Error` is thrown as `LeanIOError` (`code` is the constructor name) |
@@ -184,7 +187,9 @@ lean-ts generate --lake-dir <dir> --output-dir <dir> [--modules <Name> ...]
 
 Arguments are checked while they are converted: a value that does not fit throws
 `LeanValidationError`, whose `issues` (`{ message, path }`) name every place that
-does not fit. A definition without arguments becomes a function evaluated on the
+does not fit. Arrays and tuples must be dense; write an explicit absent value
+for an `Option` element instead of leaving a hole. Public functions take and
+return independent `Uint8Array` buffers for `ByteArray`. A definition without arguments becomes a function evaluated on the
 first call. Names are the Lean names under `--namespace` (default: the module) in
 lowerCamelCase (`?` → `Q`, `!` → `Bang`, `'` → `Prime`); a name with more components
 is a member of a namespace object (`Calc.add` is `export const Calc = { add }`).
@@ -224,6 +229,11 @@ Discount["~standard"].validate({ percent: { p: 10 } }) // { value: { ctor: "perc
   arguments are `{ "percent": { "p": 10 } }`, one unnamed argument `{ "tag": v }`, several
   `{ "pair": [a, b] }`, `UInt64`/`USize` are strings. `validate` takes the JSON and the
   TypeScript form and returns the TypeScript form; it is synchronous.
+  For `ByteArray`, use a `Uint8Array` or a dense JSON array of integers from 0
+  to 255. Validation returns a new `Uint8Array`; the JSON helpers use a plain
+  array of bytes. The scalar schema is available as `ByteArray` from
+  `lean-ts/schema`. Translating TypeScript functions over byte buffers for
+  `lean-ts check` is not supported.
 - A proof field (`ok : lo ≤ hi`) or the property of a subtype is checked by the
   decision procedure Lean compiles from the proposition (`LeanTsGen.Range.mk.ok_decide`),
   both in `validate` and in the arguments of the public functions, so the values that
@@ -289,8 +299,8 @@ theorem clamp.proof.refines : clamp.obligation.refines := by
 ```
 
 ```
-lean-ts check --package <dir> [--lean-typescript <path>] [--require proved]
-lean-ts status --package <dir>
+lean-ts check --package <dir> [--lean-typescript <path>] [--require proved] [--output text|json]
+lean-ts status --package <dir> [--output text|json]
 ```
 
 - `model(fn, { refines?, requires?, ensures? })` (`lean-ts/verify`) returns the function
@@ -312,6 +322,9 @@ lean-ts status --package <dir>
   unless every obligation is proved. A construct outside the subset stops `check` with
   254 and the file, line and column. Commit `lean-ts.lock` with `_lean/`; `status` and the
   replaced specifications read it.
+- `lean-ts check --output json` prints a single object with an `obligations` array
+  using the same row fields as `status`. It still writes `lean-ts.lock` and honors
+  `--require proved`. Diagnostics remain on stderr.
 - `lean-ts status` also prints the obligations of the lock and marks a function whose
   hash changed `stale` (exit code 254) without Lean.
 - The subset: parameters and results annotated with `number`, `bigint`, `boolean`,
@@ -400,7 +413,7 @@ values, nested `Option`, types without a Lean form such as a proposition without
 inductive types of the module (and those the public functions use) are exported as
 types and schemas (summary `types`). Exit codes: 0 success, 252 invalid parameters,
 254 input that cannot be converted (an extern the runtime does not provide, a name
-without IR, a constructor field named as the `--tag-key`, an invalid `--tag-key` or
+without IR, colliding internal TypeScript names, a constructor field named as the `--tag-key`, an invalid `--tag-key` or
 `--option`), 255 other errors. `--batch` runs a JSON array of jobs against one environment (`lean-ts sync`
 uses it); `project generate` builds a lake project and writes `<A>/<B>.ts` per module
 `A.B`.

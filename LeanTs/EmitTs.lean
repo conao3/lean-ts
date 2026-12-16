@@ -180,6 +180,8 @@ def quoteString (s : String) : String := Id.run do
     else if c == '\n' then acc := acc ++ "\\n"
     else if c == '\r' then acc := acc ++ "\\r"
     else if c == '\t' then acc := acc ++ "\\t"
+    else if n == 0x2028 then acc := acc ++ "\\u2028"
+    else if n == 0x2029 then acc := acc ++ "\\u2029"
     else if n < 32 then
       let hex := String.ofList (Nat.toDigits 16 n)
       let hex := if hex.length == 1 then "0" ++ hex else hex
@@ -1250,6 +1252,15 @@ def renderModule (env : Environment) (roots : Array Name) (main? : Option Name) 
         required := required.insert s
       | none, none => errors := errors.push s!"{f}: extern with no C symbol (adhoc/inline/opaque)"
   let cores := computeCoreTargets decls
+  let mut names : Std.HashMap String Name := {}
+  for d in decls do
+    unless fdecls.contains d.name do continue
+    let ids := if !initGlobals.contains d.name && needsCore cores d then
+      #[funRef d.name, tcRef d.name] else #[funRef d.name]
+    for id in ids do
+      if let some previous := names[id]? then
+        return .error s!"TypeScript identifier collision: Lean declarations `{previous}` and `{d.name}` both emit `{id}`"
+      names := names.insert id d.name
   let act : EmitM (Array Piece × Array Piece) := do
     let mut pieces := #[]
     for d in decls do

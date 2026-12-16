@@ -7,6 +7,7 @@ import {
 } from "./io.ts"
 import {
   asArray,
+  asBytes,
   asCtor,
   asNat,
   asString,
@@ -70,6 +71,7 @@ export type Absent = "null" | "undefined"
 
 export type DescNode =
   | { readonly kind: "nat" | "int" | "bool" | "char" | "string" | "float" | "float32" | "unit" }
+  | { readonly kind: "byteArray" }
   | { readonly kind: "uint" | "sint"; readonly bits: 8 | 16 | 32 | 64 }
   | { readonly kind: "usize" | "isize" }
   | { readonly kind: "list" | "array"; readonly item: TypeDesc }
@@ -117,6 +119,7 @@ export const stringDesc: TypeDesc<string> = { kind: "string" }
 export const floatDesc: TypeDesc<number> = { kind: "float" }
 export const float32Desc: TypeDesc<number> = { kind: "float32" }
 export const unitDesc: TypeDesc<undefined> = { kind: "unit" }
+export const byteArrayDesc: TypeDesc<Uint8Array> = { kind: "byteArray" }
 export const usizeDesc: TypeDesc<bigint> = { kind: "usize" }
 export const isizeDesc: TypeDesc<bigint> = { kind: "isize" }
 
@@ -262,6 +265,8 @@ function expected(d: TypeDesc): string {
       return "a number"
     case "unit":
       return "undefined"
+    case "byteArray":
+      return "a Uint8Array or an array of bytes"
     case "list":
     case "array":
       return "an array"
@@ -362,6 +367,47 @@ interface Picked {
 interface FieldInput {
   readonly value: unknown
   readonly path: readonly PropertyKey[]
+  readonly present?: boolean
+}
+
+// A JavaScript hole is not a Lean value, even when explicit undefined is valid.
+function denseItems<T>(
+  items: readonly unknown[],
+  path: readonly PropertyKey[],
+  issues: Issue[],
+  convert: (value: unknown, at: readonly PropertyKey[], index: number) => T,
+): T[] {
+  const out: T[] = []
+  for (let i = 0; i < items.length; i++) {
+    const at = [...path, i]
+    if (!Object.hasOwn(items, i)) issues.push({ message: "missing array element", path: at })
+    else out.push(convert(items[i], at, i))
+  }
+  return out
+}
+
+function readBytes(
+  v: unknown,
+  json: boolean,
+  path: readonly PropertyKey[],
+  issues: Issue[],
+): Uint8Array | undefined {
+  if (v instanceof Uint8Array) return new Uint8Array(v)
+  if (json && Array.isArray(v)) {
+    const before = issues.length
+    const bytes = denseItems(v, path, issues, (x, at) => {
+      if (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 255) return x
+      issues.push({ message: "expected an integer byte (0–255)", path: at })
+      return 0
+    })
+    if (issues.length === before) return Uint8Array.from(bytes)
+    return undefined
+  }
+  issues.push({
+    message: json ? "expected a Uint8Array or an array of bytes" : "expected a Uint8Array",
+    path,
+  })
+  return undefined
 }
 
 function objectInputs(
@@ -383,8 +429,11 @@ function jsonInputs(
   if (!variant.positional) return isObject(payload) ? objectInputs(variant, payload, at) : null
   if (variant.fields.length === 1) return [{ value: payload, path: at }]
   if (!Array.isArray(payload) || payload.length !== variant.fields.length) return null
-  const items: unknown[] = payload
-  return items.map((value, i) => ({ value, path: [...at, i] }))
+  const items: readonly unknown[] = payload
+  return Array.from({ length: variant.fields.length }, (_, i) => {
+    const present = Object.hasOwn(items, i)
+    return { value: present ? items[i] : undefined, path: [...at, i], present }
+  })
 }
 
 function pick(
@@ -590,32 +639,27 @@ function encode(d: TypeDesc, v: unknown, path: readonly PropertyKey[], cx: Ctx):
     }
     case "unit":
       return isUnit(v, cx.json) ? 0 : bad()
+    case "byteArray":
+      return readBytes(v, cx.json, path, cx.issues)
     case "list": {
       if (!Array.isArray(v)) return bad()
-      const items: unknown[] = v
-      const encoded = items.map((x, i) => encode(d.item, x, [...path, i], cx))
+      const encoded = denseItems(v, path, cx.issues, (x, at) => encode(d.item, x, at, cx))
       let out: Obj = 0
       for (let i = encoded.length - 1; i >= 0; i--) out = lean_ctor(1, 2, 0, 0, encoded[i], out)
       return out
     }
     case "array": {
       if (!Array.isArray(v)) return bad()
-      const items: unknown[] = v
-      return items.map((x, i) => encode(d.item, x, [...path, i], cx))
+      return denseItems(v, path, cx.issues, (x, at) => encode(d.item, x, at, cx))
     }
     case "option":
       return isAbsent(v, d.absent, cx.json) ? 0 : lean_ctor(1, 1, 0, 0, encode(d.item, v, path, cx))
     case "prod": {
       if (!Array.isArray(v) || v.length !== 2) return bad()
-      const pair: unknown[] = v
-      return lean_ctor(
-        0,
-        2,
-        0,
-        0,
-        encode(d.fst, pair[0], [...path, 0], cx),
-        encode(d.snd, pair[1], [...path, 1], cx),
+      const pair = denseItems(v, path, cx.issues, (x, at, i) =>
+        encode(i === 0 ? d.fst : d.snd, x, at, cx),
       )
+      return lean_ctor(0, 2, 0, 0, pair[0], pair[1])
     }
     case "except": {
       const ok = record(v, "ok")
@@ -677,6 +721,10 @@ function encodeVariant(
   const before = cx.issues.length
   const values = variant.fields.map((f, i) => {
     const input = inputs[i]
+    if (input?.present === false) {
+      cx.issues.push({ message: "missing array element", path: input.path })
+      return undefined
+    }
     return encode(f.desc, input?.value, input?.path ?? path, cx)
   })
   if (cx.issues.length === before)
@@ -722,22 +770,21 @@ function check(d: TypeDesc, v: unknown, path: readonly PropertyKey[], issues: Is
     }
     case "unit":
       return isUnit(v, true) ? undefined : bad()
+    case "byteArray":
+      return readBytes(v, true, path, issues)
     case "list":
     case "array": {
       if (!Array.isArray(v)) return bad()
-      const items: unknown[] = v
-      return items.map((x, i) => check(d.item, x, [...path, i], issues))
+      return denseItems(v, path, issues, (x, at) => check(d.item, x, at, issues))
     }
     case "option":
       if (isAbsent(v, d.absent, true)) return d.absent === "null" ? null : undefined
       return check(d.item, v, path, issues)
     case "prod": {
       if (!Array.isArray(v) || v.length !== 2) return bad()
-      const pair: unknown[] = v
-      return [
-        check(d.fst, pair[0], [...path, 0], issues),
-        check(d.snd, pair[1], [...path, 1], issues),
-      ]
+      return denseItems(v, path, issues, (x, at, i) =>
+        check(i === 0 ? d.fst : d.snd, x, at, issues),
+      )
     }
     case "except": {
       const ok = record(v, "ok")
@@ -796,6 +843,10 @@ function checkVariant(
   const before = issues.length
   const outputs = variant.fields.map((f, i) => {
     const input = inputs[i]
+    if (input?.present === false) {
+      issues.push({ message: "missing array element", path: input.path })
+      return undefined
+    }
     return check(f.desc, input?.value, input?.path ?? path, issues)
   })
   if (issues.length !== before) return undefined
@@ -860,6 +911,8 @@ function decode(d: TypeDesc, x: Obj): unknown {
       return lean_unbox(x)
     case "unit":
       return undefined
+    case "byteArray":
+      return new Uint8Array(asBytes(x))
     case "list": {
       const out: unknown[] = []
       let cur = x
@@ -962,6 +1015,8 @@ export function jsonValue(d: TypeDesc, v: unknown, big: boolean): unknown {
       return floatJson(v)
     case "unit":
       return {}
+    case "byteArray":
+      return v instanceof Uint8Array ? Array.from(new Uint8Array(v)) : v
     case "list":
     case "array":
       return Array.isArray(v) ? v.map((x: unknown) => jsonValue(d.item, x, big)) : v

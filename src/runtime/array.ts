@@ -4,6 +4,20 @@ import { lean_panic_fn } from "./io.ts"
 
 // ---- ByteArray: a Uint8Array (matches IO read buffers). Setters copy, like
 // Array, because the JS reference graph cannot honor Lean's uniqueness. ----
+export function lean_byte_array_mk(a: Obj): Uint8Array {
+  return Uint8Array.from(asArray(a), lean_unbox)
+}
+
+export function lean_byte_array_data(a: Obj): Obj[] {
+  return Array.from(asBytes(a))
+}
+
+export function lean_sarray_dec_eq(a: Obj, b: Obj): number {
+  const left = asBytes(a)
+  const right = asBytes(b)
+  return left.length === right.length && left.every((byte, i) => byte === right[i]) ? 1 : 0
+}
+
 export function lean_mk_empty_byte_array(_cap: Obj): Uint8Array {
   return new Uint8Array(0)
 }

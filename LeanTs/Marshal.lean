@@ -78,7 +78,7 @@ def Settings.check (s : Settings) : Except String Unit := do
     throw s!"option must be \"null\" or \"undefined\" (got {s.option.quote})"
 
 inductive Desc where
-  | nat | int | bool | char | string | float | float32 | unit
+  | nat | int | bool | char | string | float | float32 | unit | byteArray
   | uint (bits : Nat)
   | sint (bits : Nat)
   | usize | isize
@@ -105,6 +105,7 @@ partial def Desc.code (s : Settings) (lazy : Bool) : Desc → String
   | .float => "L.floatDesc"
   | .float32 => "L.float32Desc"
   | .unit => "L.unitDesc"
+  | .byteArray => "L.byteArrayDesc"
   | .uint b => s!"L.uintDesc({b})"
   | .sint b => s!"L.sintDesc({b})"
   | .usize => "L.usizeDesc"
@@ -130,6 +131,7 @@ partial def Desc.outType (s : Settings) : Desc → String
   | .char | .string => "string"
   | .float | .float32 => "number"
   | .unit => "undefined"
+  | .byteArray => "Uint8Array"
   | .list d | .array d => s!"{arrayElem (d.outType s)}[]"
   | .option d => s!"{d.outType s} | {s.option}"
   | .prod a b => s!"readonly [{a.outType s}, {b.outType s}]"
@@ -146,6 +148,7 @@ partial def Desc.jsonType (s : Settings) : Desc → String
   | .char | .string => "string"
   | .float | .float32 => "number | string"
   | .unit => "L.UnitInput"
+  | .byteArray => "Uint8Array | readonly number[]"
   | .list d | .array d => s!"readonly {arrayElem (d.jsonType s)}[]"
   | .option d => s!"{d.jsonType s} | null | undefined"
   | .prod a b => s!"readonly [{a.jsonType s}, {b.jsonType s}]"
@@ -350,7 +353,7 @@ def modelTypes (m : ModelRef) : MarshalM (String × String) := do
   return (s!"L.InferOutput<typeof {a}>", s!"L.InferInput<typeof {a}>")
 
 def unsupportedTypes : List Name :=
-  [``ByteArray, ``FloatArray, ``Thunk, ``Task, ``IO.Ref, ``Decidable, ``String.Pos.Raw, ``Substring,
+  [``FloatArray, ``Thunk, ``Task, ``IO.Ref, ``Decidable, ``String.Pos.Raw, ``Substring,
    ``String.Slice]
 
 def unsupportedRoots : List Name := [`Std, `Lean, `IO, `EStateM, `ST, `System]
@@ -386,6 +389,7 @@ partial def descOf (t : Lean.Expr) : MarshalM Desc := do
   | ``Unit, #[] | ``PUnit, #[] => return .unit
   | ``List, #[a] => return .list (← descOf a)
   | ``Array, #[a] => return .array (← descOf a)
+  | ``ByteArray, #[] => return .byteArray
   | ``Option, #[a] =>
     match ← descOf a with
     | .option _ => throwError "nested `Option` `{t}` (`none` and `some none` are both `{(← read).settings.option}`)"

@@ -29,9 +29,16 @@ function call(f: (...args: never[]) => unknown, ...args: unknown[]): unknown {
   return Reflect.apply(f, undefined, args)
 }
 
+function sparse<T>(length: number): T[] {
+  const items: T[] = []
+  items.length = length
+  return items
+}
+
 describe("exports", () => {
   test("the public functions and namespaces, without the skipped definitions", () => {
     expect(Object.keys(P).toSorted()).toEqual([
+      "Bytes",
       "Calc",
       "Color",
       "Discount",
@@ -52,6 +59,7 @@ describe("exports", () => {
       "bytesOf",
       "describe",
       "double",
+      "escapedText",
       "failing",
       "finSucc",
       "firstEvenQ",
@@ -74,19 +82,24 @@ describe("exports", () => {
       "nextChar",
       "openMissing",
       "orDefault",
+      "packBytes",
       "range",
       "relabel",
       "rotate",
       "roundTrip",
       "safeDiv",
+      "sameBytes",
       "signed",
       "smallDouble",
       "squares",
       "sumList",
+      "summarizeBytes",
       "swap",
       "swapPair",
       "toSmall",
       "unit",
+      "unpackBytes",
+      "utf8",
       "width",
       "wrapU8",
     ])
@@ -96,6 +109,16 @@ describe("exports", () => {
 })
 
 describe("summary", () => {
+  test("reports internal identifier collisions instead of emitting invalid TypeScript", () => {
+    const status = readFileSync(new URL("../test-out/collision.status", import.meta.url), "utf8")
+    const stderr = readFileSync(new URL("../test-out/collision.stderr", import.meta.url), "utf8")
+    expect(status.trim()).toBe("254")
+    expect(stderr).toContain("TypeScript identifier collision")
+    expect(stderr).toContain("LeanTsTest.Collision.fold_part")
+    expect(stderr).toContain("LeanTsTest.Collision.fold.part")
+    expect(stderr).toContain("l_LeanTsTest_Collision_fold_part")
+  })
+
   test("the skipped definitions and why", () => {
     const summary: unknown = JSON.parse(
       readFileSync(new URL("../test-out/public.summary.json", import.meta.url), "utf8"),
@@ -126,7 +149,7 @@ describe("summary", () => {
         { lean: "LeanTsTest.Public.Small", typescript: "Small" },
       ]),
     )
-    expect(Reflect.get(Object(summary), "types")).toHaveLength(12)
+    expect(Reflect.get(Object(summary), "types")).toHaveLength(13)
   })
 })
 
@@ -229,7 +252,71 @@ describe("constants", () => {
   })
 })
 
+describe("ByteArray and string emission", () => {
+  test("generated functions use packed bytes for constructors, equality and UTF-8", () => {
+    const bytes = P.packBytes([0, 128, 255])
+    expect(bytes).toEqual(Uint8Array.of(0, 128, 255))
+    expect(P.unpackBytes(bytes)).toEqual([0, 128, 255])
+    expect(P.unpackBytes(P.packBytes([]))).toEqual([])
+    expect(P.sameBytes(bytes, Uint8Array.of(0, 128, 255))).toBe(true)
+    expect(P.sameBytes(bytes, Uint8Array.of(0, 129, 255))).toBe(false)
+    expect(P.sameBytes(bytes, Uint8Array.of(0))).toBe(false)
+    expect(P.utf8("猫🐈")).toEqual(new TextEncoder().encode("猫🐈"))
+    expect(P.summarizeBytes({ data: bytes, tag: Uint8Array.of(42) })).toBe(4n)
+    expect(issuesOf(() => call(P.unpackBytes, [0]))).toEqual([
+      { message: "expected a Uint8Array", path: ["bytes"] },
+    ])
+  })
+
+  test("Standard Schema accepts both forms, copies byte buffers and reports bad indices", () => {
+    const src = Uint8Array.of(0, 255)
+    const output = S.fromJSON(S.ByteArray, src)
+    src[0] = 1
+    expect(output).toEqual(Uint8Array.of(0, 255))
+    expect(P.Bytes["~standard"].validate({ data: [0, 255] })).toEqual({
+      value: { data: Uint8Array.of(0, 255), tag: null },
+    })
+    const value = { data: Uint8Array.of(0, 255), tag: Uint8Array.of(4) }
+    expect(S.toJSON(P.Bytes, value)).toEqual({ data: [0, 255], tag: [4] })
+    expect(S.parse(P.Bytes, S.stringify(P.Bytes, value))).toEqual(value)
+    expect(P.Bytes["~standard"].validate({ data: [1.5, -1, 256, "2"], tag: [0] })).toEqual({
+      issues: [0, 1, 2, 3].map((i) => ({
+        message: "expected an integer byte (0–255)",
+        path: ["data", i],
+      })),
+    })
+    expect(S.ByteArray["~standard"].jsonSchema.input({ target: "draft-2020-12" })).toMatchObject({
+      type: "array",
+      items: { type: "integer", minimum: 0, maximum: 255 },
+    })
+  })
+
+  test("literal controls, line separators and astral characters round-trip", () => {
+    expect(P.escapedText()).toBe('line\nquote"slash\\tab\t\u0000\u2028\u2029🐈')
+  })
+})
+
 describe("List, Array, Option, products, Except", () => {
+  test("sparse arrays and tuples do not cross either boundary", () => {
+    const missing = [{ message: "missing array element", path: ["xs", 0] }]
+    expect(issuesOf(() => P.sumList(sparse<number>(1)))).toEqual(missing)
+    expect(issuesOf(() => P.squares(sparse<number>(1)))).toEqual(missing)
+    const options = S.schema(L.arrayDesc(L.optionDesc(L.natDesc, "undefined")))
+    expect(options["~standard"].validate([undefined])).toEqual({ value: [undefined] })
+    expect(options["~standard"].validate(sparse<undefined>(1))).toEqual({
+      issues: [{ message: "missing array element", path: [0] }],
+    })
+    const coupon = sparse<unknown>(2)
+    coupon[0] = "name"
+    expect(P.Discount["~standard"].validate({ coupon })).toEqual({
+      issues: [{ message: "missing array element", path: ["coupon", 1] }],
+    })
+    const prod = S.schema(L.prodDesc(L.unitDesc, L.unitDesc))
+    expect(prod["~standard"].validate(sparse<undefined>(2))).toEqual({
+      issues: [0, 1].map((i) => ({ message: "missing array element", path: [i] })),
+    })
+  })
+
   test("List and Array are arrays", () => {
     expect(P.sumList([1n, 2, 3n])).toBe(6n)
     expect(P.sumList([])).toBe(0n)

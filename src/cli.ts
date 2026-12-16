@@ -20,10 +20,12 @@ lean-ts check
   --package <dir>            The package (required)
   --lean-typescript <path>   as for sync
   --require proved           Exit with 254 unless every obligation is proved
-  Writes <dir>/lean-ts.lock and prints one line per obligation: <status> <module>:<function> <label>
+  --output text|json         Emit text (default) or { obligations: [...] }
+  Writes <dir>/lean-ts.lock and prints one line per obligation in text mode
 
 lean-ts status
   --package <dir>            The package (required); exits with 254 when a block or an obligation is stale
+  --output text|json         Emit text (default) or { blocks: [...], obligations: [...] }
 
 lean-ts generate
   --lake-dir <dir>           Lake project to build (required)
@@ -64,6 +66,17 @@ function required(args: Args, name: string): string {
   return v
 }
 
+function jsonOutput(args: Args): boolean {
+  const value = args.single.get("--output")
+  if (value === undefined || value === "text") return false
+  if (value === "json") return true
+  throw new SyncError(`--output takes text or json (got ${value})`, 252)
+}
+
+function writeJson(result: object): void {
+  process.stdout.write(`${JSON.stringify(result)}\n`)
+}
+
 function log(line: string): void {
   process.stderr.write(line.endsWith("\n") ? line : `${line}\n`)
 }
@@ -97,7 +110,8 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0
   }
   if (command === "check") {
-    const args = parseArgs(rest, ["--package", "--lean-typescript", "--require"])
+    const args = parseArgs(rest, ["--package", "--lean-typescript", "--require", "--output"])
+    const json = jsonOutput(args)
     const req = args.single.get("--require")
     if (req !== undefined && req !== "proved")
       throw new SyncError(`--require takes proved (got ${req})`, 252)
@@ -106,18 +120,25 @@ async function main(argv: readonly string[]): Promise<number> {
       args.single.get("--lean-typescript"),
       log,
     )
-    for (const r of rows) process.stdout.write(`${r.status.padEnd(12)}${r.fn} ${r.label}\n`)
+    if (json) writeJson({ obligations: rows })
+    else for (const r of rows) process.stdout.write(`${r.status.padEnd(12)}${r.fn} ${r.label}\n`)
     return req === undefined || rows.every((r) => r.status === "proved") ? 0 : 254
   }
   if (command === "status") {
-    const args = parseArgs(rest, ["--package"])
+    const args = parseArgs(rest, ["--package", "--output"])
+    const json = jsonOutput(args)
     const dir = required(args, "--package")
     const pkg = await readPackage(dir, false)
-    const rows = statusPackage(pkg)
-    for (const r of rows) process.stdout.write(`${r.state.padEnd(8)}${r.block}\n`)
-    const models = statusModels(pkg)
-    for (const r of models) process.stdout.write(`${r.status.padEnd(12)}${r.fn} ${r.label}\n`)
-    return rows.every((r) => r.state === "fresh") && models.every((r) => r.status !== "stale")
+    const blocks = statusPackage(pkg)
+    const obligations = statusModels(pkg)
+    if (json) writeJson({ blocks, obligations })
+    else {
+      for (const r of blocks) process.stdout.write(`${r.state.padEnd(8)}${r.block}\n`)
+      for (const r of obligations)
+        process.stdout.write(`${r.status.padEnd(12)}${r.fn} ${r.label}\n`)
+    }
+    return blocks.every((r) => r.state === "fresh") &&
+      obligations.every((r) => r.status !== "stale")
       ? 0
       : 254
   }

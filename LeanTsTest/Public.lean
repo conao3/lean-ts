@@ -69,6 +69,25 @@ def nested (xs : List (Option (Nat × String))) : Array (List Nat) :=
 
 def bytesOf (s : String) : List UInt8 := s.toUTF8.toList
 
+def packBytes (bytes : Array UInt8) : ByteArray := ByteArray.mk bytes
+
+def unpackBytes (bytes : ByteArray) : Array UInt8 := bytes.data
+
+def sameBytes (left right : ByteArray) : Bool := left == right
+
+def utf8 (s : String) : ByteArray := s.toUTF8
+
+structure Bytes where
+  data : ByteArray
+  tag? : Option ByteArray
+
+def summarizeBytes (value : Bytes) : Nat :=
+  value.data.size + (value.tag?.map ByteArray.size).getD 0
+
+def escapedText : String :=
+  "line\nquote\"slash\\tab\t" ++ String.ofList [Char.ofNat 0, Char.ofNat 0x2028, Char.ofNat 0x2029, '🐈']
+
+
 def ioEcho (s : String) : IO String := pure (s ++ "!")
 
 def ioUnit (_ : Unit) : IO Unit := pure ()

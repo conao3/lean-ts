@@ -67,10 +67,18 @@ got="$(cd "$out/base" && node --input-type=module -e 'const s = await import("./
 grep -q '"spec_hash"' "$out/base/lean-ts.lock" || fail "the lock has no spec_hash"
 
 set +e
-(cd "$out/base" && "${lts[@]}" check --package . --lean-typescript "$cli" --require proved >/dev/null 2>&1)
+(cd "$out/base" && "${lts[@]}" check --package . --lean-typescript "$cli" --require proved --output json) \
+  >"$out/check.json"
 code=$?
 set -e
 [[ $code -eq 254 ]] || fail "check --require proved exited with $code, expected 254"
+node -e '
+  const assert = require("node:assert/strict")
+  const { obligations } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  assert(obligations.some(({ fn, label, status }) =>
+    fn === "src/calc.ts:clamp" && label === "refines" && status === "proved"))
+  assert(obligations.some(({ status }) => status !== "proved"))
+' "$out/check.json"
 
 rows="$(cd "$out/base" && "${lts[@]}" status --package .)"
 expect_rows "$rows" "$base_rows" "status"
@@ -104,6 +112,19 @@ missing src/calc.ts:sumTo returnsNat
 proved src/calc.ts:sumAbs nonneg
 axioms src/calc.ts:twice refines
 proved src/calc.ts:addOne refines" "status after a change"
+
+set +e
+(cd "$out/stale" && "${lts[@]}" status --package . --output json) >"$out/status.json"
+code=$?
+set -e
+[[ $code -eq 254 ]] || fail "JSON status of a changed function exited with $code, expected 254"
+node -e '
+  const assert = require("node:assert/strict")
+  const { blocks, obligations } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+  assert(blocks.length > 0 && blocks.every(({ state }) => state === "fresh"))
+  assert(obligations.some(({ fn, label, status }) =>
+    fn === "src/calc.ts:clamp" && label === "refines" && status === "stale"))
+' "$out/status.json"
 
 scene moved "$out/base"
 sed -i 's/^export function clamp/\/\/ a comment above the function\nexport function clamp/' "$out/moved/src/calc.ts"
