@@ -1,4 +1,5 @@
-> **This project moved to [conao3/lean-leanfran](https://github.com/conao3/lean-leanfran/tree/master/langs/TypeScript).** Development continues in its `langs/TypeScript/` directory.
+> [!IMPORTANT]
+> **This repository is archived.** This project moved to [conao3/lean-leanfran](https://github.com/conao3/lean-leanfran) ([`langs/TypeScript/`](https://github.com/conao3/lean-leanfran/tree/master/langs/TypeScript)). Development continues in `leanfran`.
 
 <p align="center"><img src="docs/assets/banner.png" alt="lean-ts: Write and prove functions in Lean 4, run them as TypeScript" width="880"></p>
 <p align="center"><strong>Write and prove functions in Lean 4, run them as TypeScript</strong></p>
@@ -19,8 +20,6 @@
 </p>
 
 <h1>lean-ts</h1>
-
-> **This project moved to [conao3/lean-leanfran](https://github.com/conao3/lean-leanfran/tree/master/langs/TypeScript).** Development continues in its `langs/TypeScript/` directory.
 
 lean-ts lets you write functions in Lean 4, prove theorems about them, and call them from
 TypeScript with plain values and Standard Schema types as arguments and results. The npm package
